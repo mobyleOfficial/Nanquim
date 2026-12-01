@@ -17,6 +17,7 @@ import com.mobyle.nanquim.data.feedback.FeedbackActions
 import com.mobyle.nanquim.data.feedback.ReviewPrompt
 import com.mobyle.nanquim.data.help.Help
 import com.mobyle.nanquim.data.macro.Macros
+import com.mobyle.nanquim.data.update.AppUpdates
 import com.mobyle.nanquim.domain.diagnostics.StylusObservationRecorder
 import com.mobyle.nanquim.domain.settings.repositories.AppSettingsRepository
 import com.mobyle.nanquim.presentation.shell.LaunchState
@@ -61,6 +62,8 @@ val appModule =
         single { ReviewPrompt(androidContext().getSharedPreferences(ReviewPrompt.PREFERENCES_NAME, MODE_PRIVATE)) }
 
         single { FeedbackActions(androidContext()) }
+
+        single { AppUpdates.create(androidContext()) }
 
         single { AppDetails(androidContext(), inject()) }
 

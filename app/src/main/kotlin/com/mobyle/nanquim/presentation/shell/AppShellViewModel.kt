@@ -6,15 +6,18 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
 import com.mobyle.nanquim.core.navigation.AppDestination
 import com.mobyle.nanquim.core.navigation.AppNavigator
 import com.mobyle.nanquim.data.ads.GalleryAds
 import com.mobyle.nanquim.data.color.ColorProfileLibrary
+import com.mobyle.nanquim.data.feedback.FeedbackActions
 import com.mobyle.nanquim.data.gallery.Gallery
 import com.mobyle.nanquim.data.help.Help
 import com.mobyle.nanquim.data.transfer.ArtworkTransfer
 import com.mobyle.nanquim.data.transfer.ExportOptions
 import com.mobyle.nanquim.data.transfer.ImportTarget
+import com.mobyle.nanquim.data.update.AppUpdates
 import com.mobyle.nanquim.domain.canvas.CanvasSession
 import com.mobyle.nanquim.domain.command.AppCommandIds
 import com.mobyle.nanquim.domain.command.BrushCommandIds
@@ -31,6 +34,7 @@ import com.mobyle.nanquim.engine.Engine
 import com.mobyle.nanquim.engine.ProfileColorSpace
 import com.mobyle.nanquim.presentation.brush.BrushUiState
 import com.mobyle.nanquim.presentation.gallery.dispatchGalleryCommand
+import kotlinx.coroutines.launch
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
@@ -48,6 +52,8 @@ class AppShellViewModel(
     val help: Help,
     val appSettings: AppSettingsRepository,
     val galleryAds: GalleryAds,
+    val appUpdates: AppUpdates,
+    private val feedbackActions: FeedbackActions,
     private val colorProfiles: ColorProfileLibrary,
     private val launchState: LaunchState,
     private val dispatcher: CommandDispatcher,
@@ -119,6 +125,14 @@ class AppShellViewModel(
     }
 
     fun markAdsNoticeSeen() = appSettings.markAdsNoticeSeen()
+
+    val showRequiredUpdate: Boolean get() = appUpdates.required && navigator.current == AppDestination.Gallery
+
+    val showUpdateReady: Boolean get() = appUpdates.downloaded && atGalleryRoot && !help.welcomeVisible
+
+    fun updateNow() {
+        viewModelScope.launch { if (!appUpdates.updateNow()) feedbackActions.openStoreListing() }
+    }
 
     /** Opens the export sheet when the canvas asked for it since last time. */
     fun onExportSheetRequested() {
