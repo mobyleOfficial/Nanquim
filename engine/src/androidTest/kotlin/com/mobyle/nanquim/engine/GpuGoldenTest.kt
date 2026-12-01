@@ -2,11 +2,13 @@ package com.mobyle.nanquim.engine
 
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.util.Base64
 import android.util.Log
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.After
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
+import org.junit.Assume.assumeTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -40,7 +42,14 @@ class GpuGoldenTest(
 
     @Test
     fun everySceneMatchesTheCpuReference() {
-        val sceneNames = assets.list("scenes").orEmpty().filter { it.endsWith(".json") }
+        argumentList(ARGUMENT_RENDERERS)?.let { assumeTrue(renderer.name in it) }
+        val selectedScenes = argumentList(ARGUMENT_SCENES)
+        val sceneNames =
+            assets
+                .list("scenes")
+                .orEmpty()
+                .filter { it.endsWith(".json") }
+                .filter { selectedScenes == null || it.removeSuffix(".json") in selectedScenes }
         assertTrue("no golden scenes found", sceneNames.isNotEmpty())
         val traces =
             assets
@@ -68,6 +77,8 @@ class GpuGoldenTest(
             Log.i(TAG, "${renderer.name}/$name: $comparison sha256 ${sha256(render.pixels)}")
             if (!comparison.matches) {
                 failures += "${renderer.name}/$name: $comparison (GPU image: ${save(name, render)})"
+            } else if (argumentList(ARGUMENT_LOG_IMAGES) != null) {
+                save(name, render)
             }
         }
         if (failures.isNotEmpty()) fail(failures.joinToString("\n"))
@@ -163,8 +174,25 @@ class GpuGoldenTest(
         val bitmap = Bitmap.createBitmap(pixels, render.width, render.height, Bitmap.Config.ARGB_8888)
         val file = File(context.getExternalFilesDir(null), "golden-gpu-${renderer.name}-$name.png")
         file.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        if (argumentList(ARGUMENT_LOG_IMAGES) != null) logImage("${renderer.name}-$name", file.readBytes())
         return file.absolutePath
     }
+
+    private fun logImage(
+        label: String,
+        png: ByteArray,
+    ) {
+        val encoded = Base64.encodeToString(png, Base64.NO_WRAP)
+        val chunks = encoded.chunked(LOG_CHUNK_LENGTH)
+        chunks.forEachIndexed { index, chunk -> Log.i(IMAGE_TAG, "$label ${index + 1}/${chunks.size} $chunk") }
+    }
+
+    private fun argumentList(name: String): List<String>? =
+        InstrumentationRegistry
+            .getArguments()
+            .getString(name)
+            ?.split(ARGUMENT_SEPARATOR)
+            ?.filter { it.isNotEmpty() }
 
     companion object {
         @JvmStatic
@@ -172,6 +200,12 @@ class GpuGoldenTest(
         fun renderers(): List<Renderer> = Renderer.entries
 
         private const val TAG = "GpuGoldenTest"
+        private const val IMAGE_TAG = "GpuGoldenImage"
+        private const val LOG_CHUNK_LENGTH = 3000
+        private const val ARGUMENT_SCENES = "goldenScenes"
+        private const val ARGUMENT_RENDERERS = "goldenRenderers"
+        private const val ARGUMENT_LOG_IMAGES = "goldenLogImages"
+        private val ARGUMENT_SEPARATOR = Regex("[^A-Za-z0-9_]+")
         private const val CHANNEL_TOLERANCE = 2
         private const val MAXIMUM_DIFFERING_RATIO = 0.001
         private const val RENDER_TIMEOUT_SECONDS = 60L

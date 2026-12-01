@@ -173,6 +173,17 @@ def smudge():
                       color=(0.6, 0.2, 0.7, 1)),
     ])
 
+    def library_smudge_stroke(row, package):
+        action = stroke(wave(20, 500, row * 64 + 32, amplitude=6), [0.1, 0.8, 0.2, 1], {},
+                        size=36, tool="smudge", brushPackage=f"../../assets-src/brushes/{package}")
+        del action["brush"]
+        return action
+
+    mixing_scene("brush_smudge_library", "golden-brush-smudge-library", [
+        library_smudge_stroke(0, "painting/f56bea62-444e-56cd-8b15-cd474fc3fc5f"),
+        library_smudge_stroke(1, "airbrushing/2c1f5a0e-6b1d-4f63-9a0e-3f7c2d1b8a32"),
+    ])
+
 
 def wet_mix():
     def brush(**wet):
