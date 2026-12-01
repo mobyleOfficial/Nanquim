@@ -35,6 +35,7 @@ val galleryModule =
                 storage = get(),
                 dao = get<GalleryDatabase>().dao(),
                 canvasSession = get(),
+                engine = get(),
                 navigator = get(),
                 layerNames = ResourceLayerNames(context),
                 preferences = context.getSharedPreferences(Gallery.PREFERENCES_NAME, MODE_PRIVATE),
