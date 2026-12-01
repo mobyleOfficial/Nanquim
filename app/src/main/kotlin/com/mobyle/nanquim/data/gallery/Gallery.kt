@@ -17,6 +17,7 @@ import com.mobyle.nanquim.data.document.ArtworkReadResult
 import com.mobyle.nanquim.data.document.ArtworkStorage
 import com.mobyle.nanquim.data.document.DocumentPersistence
 import com.mobyle.nanquim.data.document.LoadedArtwork
+import com.mobyle.nanquim.data.document.NanquimFileThumbnail
 import com.mobyle.nanquim.data.document.OpenArtwork
 import com.mobyle.nanquim.data.transfer.RgbaImages
 import com.mobyle.nanquim.data.transfer.failureOf
@@ -25,18 +26,22 @@ import com.mobyle.nanquim.document.layer.DocumentState
 import com.mobyle.nanquim.document.layer.PixelFormat
 import com.mobyle.nanquim.document.layer.RgbaColor
 import com.mobyle.nanquim.document.layer.addRasterLayer
+import com.mobyle.nanquim.document.layer.toEngineLayerTree
 import com.mobyle.nanquim.document.session.LayerNames
 import com.mobyle.nanquim.domain.canvas.CanvasSession
 import com.mobyle.nanquim.domain.gallery.BuiltInCanvasPresets
 import com.mobyle.nanquim.domain.gallery.CanvasPreset
 import com.mobyle.nanquim.domain.gallery.CanvasSize
 import com.mobyle.nanquim.engine.DocumentSaveResult
+import com.mobyle.nanquim.engine.Engine
+import com.mobyle.nanquim.engine.SceneRender
 import com.mobyle.nanquim.formats.nanquim.CanvasUnit
 import com.mobyle.nanquim.formats.nanquim.DocumentColorProfile
 import com.mobyle.nanquim.formats.nanquim.DocumentInfo
 import com.mobyle.nanquim.formats.nanquim.TimelapseSettings
 import com.mobyle.nanquim.presentation.transition.ArtworkTransitions
 import com.mobyle.nanquim.presentation.transition.canvasRectOnScreen
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -120,6 +125,7 @@ class Gallery(
     private val storage: ArtworkStorage,
     private val dao: GalleryDao,
     private val canvasSession: CanvasSession,
+    private val engine: Engine,
     private val navigator: AppNavigator,
     private val layerNames: LayerNames,
     private val preferences: SharedPreferences,
@@ -250,7 +256,37 @@ class Gallery(
         val gone = rows.keys - onDisk.toSet()
         if (gone.isNotEmpty()) dao.deleteArtworks(gone.toList())
         dao.tidyStacks()
+        for (id in onDisk) {
+            if (id != hiddenArtworkId && !withContext(Dispatchers.IO) { thumbnailFile(id).isFile }) writeThumbnail(id)
+        }
         thumbnailVersion++
+    }
+
+    // Artworks imported from PSD, TIFF or Procreate arrive with no thumbnail, which is otherwise only written when an open
+    // artwork is saved. The engine holds one document, so this waits for a sync with the canvas closed.
+    private suspend fun writeThumbnail(id: String) {
+        if (canvasSession.documentSession != null) return
+        val loaded = (withContext(Dispatchers.IO) { storage.read(id) } as? ArtworkReadResult.Success)?.artwork ?: return
+        val error =
+            engine.openDocumentFolder(
+                loaded.state.widthPx,
+                loaded.state.heightPx,
+                loaded.state.toEngineLayerTree().toString(),
+                loaded.id,
+                loaded.folder.path,
+                ArtworkStorage.surfaceFolders(loaded.state, loaded.uuids),
+            )
+        if (error != null) return
+        val rendered = CompletableDeferred<SceneRender>()
+        engine.requestCompositeThumbnail(NanquimFileThumbnail.MAXIMUM_SIDE) { rendered.complete(it) }
+        val render = rendered.await()
+        // An artwork opened meanwhile replaced this document in the engine, and the render may show it instead.
+        if (canvasSession.documentSession != null) return
+        engine.closeDocument()
+        if (render.error != null || render.width == 0) return
+        withContext(Dispatchers.IO) {
+            thumbnailFile(id).writeBytes(RgbaImages.toPng(render.width, render.height, render.pixels))
+        }
     }
 
     suspend fun onArtworkSaved(
