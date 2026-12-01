@@ -96,8 +96,12 @@ static_assert(sizeof(EdgeBlurParameters) == 240);
 struct WorkingCopyParameters {
   Int2 sourceSlotOrigin;
   Int2 targetOrigin;
+  Int2 canvasLimit;
+  int32_t hasSource;
+  int32_t padding;
 };
-static_assert(sizeof(WorkingCopyParameters) == 16);
+static_assert(offsetof(WorkingCopyParameters, hasSource) == 24);
+static_assert(sizeof(WorkingCopyParameters) == 32);
 
 gpu::rhi::BlendState blendFunction(gpu::rhi::BlendFactor source,
                                    gpu::rhi::BlendFactor destination) {
@@ -254,8 +258,7 @@ bool StrokeRenderer::initialize(std::string& errorMessage) {
                           shaders::edge_downsample_fragment);
   device_.registerProgram(kEdgeBlurPipeline, shaders::fullscreen_vertex,
                           shaders::edge_blur_fragment);
-  device_.registerProgram(kWorkingCopyPipeline, shaders::fullscreen_vertex,
-                          shaders::working_copy_fragment);
+  device_.registerComputeProgram(kWorkingCopyPipeline, shaders::working_copy_compute);
   device_.registerComputeProgram(kMixSamplePipeline, shaders::mix_sample_compute);
   device_.registerComputeProgram(kMixApplyPipeline, shaders::mix_apply_compute);
   device_.registerComputeProgram(kGlazePipeline, shaders::stroke_glaze_compute);
@@ -483,7 +486,7 @@ bool StrokeRenderer::beginMixing(stroke::PaintMixing mode, LayerId layer, double
   }
   std::string errorMessage;
   const gpu::rhi::Pipeline* copy =
-      pipeline(kWorkingCopyPipeline, workingDefines(), {}, gpu::rhi::Format::R32ui);
+      device_.computePipeline({kWorkingCopyPipeline, workingDefines()}, errorMessage);
   if (copy == nullptr ||
       device_.computePipeline({kMixSamplePipeline, mixingDefines()}, errorMessage) == nullptr ||
       device_.computePipeline({kMixApplyPipeline, mixingDefines()}, errorMessage) == nullptr) {
@@ -510,10 +513,8 @@ bool StrokeRenderer::beginMixing(stroke::PaintMixing mode, LayerId layer, double
   }
   const std::array<uint8_t, kMixingStateBytes> zeros{};
   device_.uploadBuffer(*mixingState_, zeros.data(), zeros.size());
-  gpu::rhi::CommandContext& commands = device_.commands();
-  commands.beginPass(gpu::rhi::RenderTarget::of(*workingCopy_), gpu::rhi::LoadAction::Clear);
-  commands.bindPipeline(*copy);
   const TileRange canvasTiles = tileRangeForCanvas(canvasWidth, canvasHeight);
+  std::unordered_map<TileCoordinate, AtlasSlot, TileCoordinateHash> sources;
   for (const TileCoordinate coordinate : tileStore_.tilesOf(layer)) {
     if (!canvasTiles.contains(coordinate)) {
       continue;
@@ -524,15 +525,31 @@ bool StrokeRenderer::beginMixing(stroke::PaintMixing mode, LayerId layer, double
       workingMissing_.insert(coordinate);
       continue;
     }
-    const auto [originX, originY] = tileOriginOf(coordinate);
-    commands.setViewport(gpu::rhi::Rect{originX * texelsPerPixel, originY,
-                                        kTileSizePixels * texelsPerPixel, kTileSizePixels});
-    commands.bindTexture(kSourceBinding, &tileStore_.pageTexture(slot->page));
-    commands.setUniforms(
-        WorkingCopyParameters{{slotOriginX(*slot), slotOriginY(*slot)}, {originX, originY}});
-    commands.draw(3);
+    sources.emplace(coordinate, *slot);
   }
-  commands.endPass();
+  gpu::rhi::CommandContext& commands = device_.commands();
+  commands.beginCompute();
+  commands.bindComputePipeline(*copy);
+  commands.bindStorageImage(kWorkingCopyImageBinding, *workingCopy_,
+                            gpu::rhi::StorageAccess::WriteOnly);
+  constexpr uint32_t kGroups = static_cast<uint32_t>(kTileSizePixels) / 8;
+  canvasTiles.forEach([&](TileCoordinate coordinate) {
+    const auto [originX, originY] = tileOriginOf(coordinate);
+    WorkingCopyParameters parameters{};
+    parameters.targetOrigin = {originX, originY};
+    parameters.canvasLimit = {std::min(kTileSizePixels, canvasWidth - originX),
+                              std::min(kTileSizePixels, canvasHeight - originY)};
+    const auto source = sources.find(coordinate);
+    if (source != sources.end()) {
+      commands.bindTexture(kSourceBinding, &tileStore_.pageTexture(source->second.page));
+      parameters.sourceSlotOrigin = {slotOriginX(source->second), slotOriginY(source->second)};
+      parameters.hasSource = 1;
+    }
+    commands.setUniforms(parameters);
+    commands.dispatch(kGroups, kGroups, 1);
+  });
+  commands.barrier(gpu::rhi::kBarrierStorage | gpu::rhi::kBarrierSampled);
+  commands.endCompute();
   mixing_ = mode;
   mixingOpacity_ = strokeOpacity;
   mixingStarted_ = false;
