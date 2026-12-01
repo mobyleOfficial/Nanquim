@@ -2,7 +2,7 @@
 precision highp float;
 precision highp int;
 
-layout(local_size_x = 16, local_size_y = 16) in;
+layout(local_size_x = 8, local_size_y = 8) in;
 
 UNIFORMS_BEGIN(MixSampleParameters)
   UNIFORM(ivec2, workingSize)
@@ -46,29 +46,33 @@ vec4 gradation;
 // @dab_coverage
 
 const int kGrid = 16;
-shared vec4 sums[kGrid * kGrid];
-shared float weights[kGrid * kGrid];
+const uint kInvocations = 64u;
+shared vec4 sums[kInvocations];
+shared float weights[kInvocations];
 
 void main() {
   geometry = dabGeometry;
   shape = dabShape;
   grain = dabGrain;
   gradation = dabGradation;
-  ivec2 cell = ivec2(gl_LocalInvocationID.xy);
-  vec2 point = geometry.xy + ((vec2(cell) + 0.5) / float(kGrid) * 2.0 - 1.0) * boundingRadius;
-  ivec2 pixel = ivec2(floor(point));
+  uint index = gl_LocalInvocationIndex;
   vec4 sum = vec4(0.0);
   float weight = 0.0;
-  if (all(greaterThanEqual(pixel, ivec2(0))) && all(lessThan(pixel, workingSize))) {
-    weight = max(dabTipCoverage(point), 0.0);
-    sum = loadWorking(pixel) * weight;
+  for (uint cellIndex = index; cellIndex < uint(kGrid * kGrid); cellIndex += kInvocations) {
+    ivec2 cell = ivec2(int(cellIndex) % kGrid, int(cellIndex) / kGrid);
+    vec2 point = geometry.xy + ((vec2(cell) + 0.5) / float(kGrid) * 2.0 - 1.0) * boundingRadius;
+    ivec2 pixel = ivec2(floor(point));
+    if (all(greaterThanEqual(pixel, ivec2(0))) && all(lessThan(pixel, workingSize))) {
+      float cellWeight = max(dabTipCoverage(point), 0.0);
+      sum += loadWorking(pixel) * cellWeight;
+      weight += cellWeight;
+    }
   }
-  uint index = gl_LocalInvocationIndex;
   sums[index] = sum;
   weights[index] = weight;
   memoryBarrierShared();
   barrier();
-  for (uint stride = uint(kGrid * kGrid) / 2u; stride > 0u; stride /= 2u) {
+  for (uint stride = kInvocations / 2u; stride > 0u; stride /= 2u) {
     if (index < stride) {
       sums[index] += sums[index + stride];
       weights[index] += weights[index + stride];
