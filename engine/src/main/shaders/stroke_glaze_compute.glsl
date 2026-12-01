@@ -2,7 +2,7 @@
 precision highp float;
 precision highp int;
 
-layout(local_size_x = 16, local_size_y = 16) in;
+layout(local_size_x = 8, local_size_y = 8) in;
 
 UNIFORMS_BEGIN(StrokeGlazeParameters)
   UNIFORM(ivec2, slotOrigin)

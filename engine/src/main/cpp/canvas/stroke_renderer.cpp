@@ -1051,7 +1051,7 @@ void StrokeRenderer::renderDabsInto(StrokeBuffer& target, bool startFromStroke,
       glazeParameters.firstDab = static_cast<int32_t>(batch.firstInstance);
       glazeParameters.dabCount = static_cast<int32_t>(batch.instanceCount);
       commands.setUniforms(glazeParameters);
-      constexpr uint32_t kGroups = static_cast<uint32_t>(kTileSizePixels) / 16;
+      constexpr uint32_t kGroups = static_cast<uint32_t>(kTileSizePixels) / 8;
       commands.dispatch(kGroups, kGroups, 1);
       commands.barrier(gpu::rhi::kBarrierCopy);
       commands.endCompute();
