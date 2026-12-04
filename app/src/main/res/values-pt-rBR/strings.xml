@@ -1669,6 +1669,14 @@
     <string name="ads_notice_title">Como o Nanquim é financiado</string>
     <string name="ads_notice_body">O Nanquim é gratuito, e os anúncios ajudam a financiar o seu desenvolvimento.\n\nExiste apenas um anúncio: um pequeno banner no rodapé da galeria. Ele nunca aparece enquanto você desenha e nunca interrompe você.\n\nSe preferir, você pode desligá-lo a qualquer momento em Configurações › Privacidade.</string>
     <string name="ads_notice_ok">Entendi</string>
+    <string name="update_required_title">Atualização necessária</string>
+    <string name="update_required_body">Esta versão do Nanquim não pode mais ser usada. Atualize pelo Google Play para continuar desenhando. Suas obras continuam como estão.</string>
+    <string name="update_required_update">Atualizar</string>
+    <string name="update_required_exit">Sair</string>
+    <string name="update_ready_title">Atualização pronta</string>
+    <string name="update_ready_body">Uma nova versão do Nanquim foi baixada. Reinicie para começar a usá-la.</string>
+    <string name="update_ready_restart">Reiniciar</string>
+    <string name="update_ready_later">Depois</string>
     <string name="welcome_close">Fechar</string>
     <string name="welcome_quick_shape_title">QuickShape</string>
     <string name="welcome_quick_shape_body">Desenhe uma linha, um círculo ou uma forma e segure a caneta parada no fim: o traço vira uma forma limpa que ainda dá para ajustar.</string>

@@ -36,6 +36,8 @@ import com.mobyle.nanquim.presentation.canvas.CanvasRoute
 import com.mobyle.nanquim.presentation.canvas.canvasSurroundColor
 import com.mobyle.nanquim.presentation.common.AdsNoticeDialog
 import com.mobyle.nanquim.presentation.common.ExitDialog
+import com.mobyle.nanquim.presentation.common.RequiredUpdateDialog
+import com.mobyle.nanquim.presentation.common.UpdateReadyDialog
 import com.mobyle.nanquim.presentation.common.rememberToast
 import com.mobyle.nanquim.presentation.diagnostics.DiagnosticsRoute
 import com.mobyle.nanquim.presentation.diagnostics.LatencyTestRoute
@@ -136,6 +138,11 @@ fun NanquimApp(viewModel: AppShellViewModel = koinViewModel()) {
     }
     BackHandler(enabled = viewModel.galleryBackEnabled, onBack = viewModel::galleryBack)
     if (viewModel.showAdsNotice) AdsNoticeDialog(onDismiss = viewModel::markAdsNoticeSeen)
+    if (viewModel.showRequiredUpdate) {
+        RequiredUpdateDialog(onUpdate = viewModel::updateNow, onExit = { (context as? Activity)?.finish() })
+    } else if (viewModel.showUpdateReady) {
+        UpdateReadyDialog(onRestart = viewModel.appUpdates::restart, onLater = viewModel.appUpdates::postponeRestart)
+    }
     if (viewModel.confirmingExit) {
         ExitDialog(
             onExit = { dontAskAgain ->

@@ -116,6 +116,16 @@
       "license": "Android-SDK-License",
       "scope": "app",
       "source": "Usage analytics; closed Google Play services measurement library"
+    },
+    "com.google.android.play:app-update-ktx": {
+      "license": "Android-SDK-License",
+      "scope": "app",
+      "source": "Google Play In-App Updates API (Play Core, closed); pulls com.google.android.play:app-update"
+    },
+    "com.google.firebase:firebase-config": {
+      "license": "Apache-2.0",
+      "scope": "app",
+      "source": "Firebase Remote Config: the minimum version code that makes an update required"
     }
   },
   "plugins": {
