@@ -60,6 +60,7 @@ constexpr canvas::LayerId kFeatherScratchSurface = 0xFFFFFFF0U;
 constexpr auto kBackBufferPresentTimeout = std::chrono::milliseconds(100);
 constexpr auto kBackBufferPresentFallbackDelay = std::chrono::milliseconds(50);
 constexpr auto kSingleBufferPresentTimeout = std::chrono::milliseconds(100);
+constexpr int32_t kBackBufferFramesBeforeFrontBuffer = 3;
 constexpr int64_t kMinimumLayerTileBudget = 32;
 constexpr int64_t kMaximumLayerTileBudget = 8192;
 constexpr int64_t kLayerTileBudgetStep = 32;
@@ -144,6 +145,8 @@ void EngineContext::resetWindowSurfaceState() {
   lastBackBufferFrameId_.reset();
   lastBackBufferSwapTime_.reset();
   singleBufferProbe_.reset();
+  backBufferFramesBeforeFrontBuffer_ = 0;
+  unsettledBackBufferFrames_.clear();
 }
 
 void EngineContext::setClearColor(float red, float green, float blue, float alpha) {
@@ -1747,6 +1750,11 @@ void EngineContext::tryEnterFrontBufferMode() {
   if (!frontBufferWanted_ || frontBufferRequested_) {
     return;
   }
+  countPresentedBackBufferFrames();
+  if (backBufferFramesBeforeFrontBuffer_ > 0) {
+    frontBufferWantedSince_ = std::chrono::steady_clock::now();
+    return;
+  }
   if (!backBufferFramesPresented()) {
     if (std::chrono::steady_clock::now() - frontBufferWantedSince_ < kBackBufferPresentTimeout) {
       return;
@@ -1813,6 +1821,10 @@ bool EngineContext::backBufferFramesPresented() {
          kBackBufferPresentFallbackDelay;
 }
 
+// Going back to single buffering right after leaving it, with a single back-buffer frame shown in
+// between, leaves Adreno's SurfaceFlinger never latching the shared buffer (SM-T735): the whole
+// stroke stays invisible until it is committed. The window first cycles through a few presented
+// back-buffer frames.
 void EngineContext::leaveFrontBufferMode() {
   frontBufferWanted_ = false;
   singleBufferProbe_.reset();
@@ -1823,6 +1835,33 @@ void EngineContext::leaveFrontBufferMode() {
   frontBufferRequested_ = false;
   fullRedrawsPending_ = 2;
   frameRequested_ = true;
+  backBufferFramesBeforeFrontBuffer_ = kBackBufferFramesBeforeFrontBuffer;
+  unsettledBackBufferFrames_.clear();
+}
+
+void EngineContext::countPresentedBackBufferFrames() {
+  while (backBufferFramesBeforeFrontBuffer_ > 0 && !unsettledBackBufferFrames_.empty()) {
+    int64_t presentNanos = 0;
+    if (presenter_->presentTime(unsettledBackBufferFrames_.front(), presentNanos) ==
+        gpu::rhi::Presenter::PresentTime::Pending) {
+      return;
+    }
+    unsettledBackBufferFrames_.pop_front();
+    --backBufferFramesBeforeFrontBuffer_;
+  }
+}
+
+void EngineContext::recordBackBufferFrame() {
+  lastBackBufferFrameId_ = presenter_->nextFrameId();
+  lastBackBufferSwapTime_ = std::chrono::steady_clock::now();
+  if (backBufferFramesBeforeFrontBuffer_ == 0) {
+    return;
+  }
+  if (lastBackBufferFrameId_) {
+    unsettledBackBufferFrames_.push_back(*lastBackBufferFrameId_);
+  } else {
+    --backBufferFramesBeforeFrontBuffer_;
+  }
 }
 
 void EngineContext::waitForSingleBufferFrame() {
@@ -4208,9 +4247,10 @@ void EngineContext::runRenderLoop() {
 }
 
 void EngineContext::renderFrame() {
+  countPresentedBackBufferFrames();
   if (frontBufferWanted_) {
     tryEnterFrontBufferMode();
-    if (frontBufferWanted_) {
+    if (frontBufferWanted_ && backBufferFramesBeforeFrontBuffer_ == 0) {
       hasPendingRenderWork_ = true;
       return;
     }
@@ -4266,7 +4306,8 @@ void EngineContext::renderFrame() {
       composedThisFrame = compositor_->stats().tilesComposedLastUpdate > 0;
     }
     hasPendingRenderWork_ = moreWork || tileStore_->hasPendingWork() || dirtyTileOverlay_ ||
-                            (paintSession_.has_value() && !singleBuffered);
+                            (paintSession_.has_value() && !singleBuffered) ||
+                            (backBufferFramesBeforeFrontBuffer_ > 0 && !singleBuffered);
     const gpu::rhi::Texture* dirtyAges =
         dirtyTileOverlay_ ? compositor_->updateDirtyAgeTexture() : nullptr;
     std::optional<std::array<int32_t, 4>> screenRegion;
@@ -4336,8 +4377,7 @@ void EngineContext::renderFrame() {
   }
   recordLatencyFrame(singleBuffered);
   if (!singleBuffered) {
-    lastBackBufferFrameId_ = presenter_->nextFrameId();
-    lastBackBufferSwapTime_ = std::chrono::steady_clock::now();
+    recordBackBufferFrame();
   } else if (singleBufferProbe_ && !singleBufferProbe_->frameId) {
     singleBufferProbe_->frameId = presenter_->nextFrameId();
     singleBufferProbe_->swapTime = std::chrono::steady_clock::now();

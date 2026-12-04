@@ -336,6 +336,8 @@ class EngineContext {
   void enterFrontBufferMode();
   void tryEnterFrontBufferMode();
   [[nodiscard]] bool backBufferFramesPresented();
+  void countPresentedBackBufferFrames();
+  void recordBackBufferFrame();
   void checkSingleBufferPresented();
   void leaveFrontBufferMode();
   void waitForSingleBufferFrame();
@@ -782,6 +784,8 @@ class EngineContext {
   std::optional<SingleBufferProbe> singleBufferProbe_;
   std::optional<uint64_t> lastBackBufferFrameId_;
   std::optional<std::chrono::steady_clock::time_point> lastBackBufferSwapTime_;
+  int32_t backBufferFramesBeforeFrontBuffer_ = 0;
+  std::deque<uint64_t> unsettledBackBufferFrames_;
   std::deque<std::unique_ptr<gpu::rhi::Fence>> singleBufferFrameFences_;
   int32_t fullRedrawsPending_ = 0;
   float expectedFrameIntervalMilliseconds_ = 1000.0F / 60.0F;
