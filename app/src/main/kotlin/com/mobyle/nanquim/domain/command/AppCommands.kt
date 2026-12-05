@@ -9,6 +9,7 @@ import com.mobyle.nanquim.data.color.PaletteLibrary
 import com.mobyle.nanquim.data.diagnostics.DiagnosticsExporter
 import com.mobyle.nanquim.data.diagnostics.ShapeTraceRecorder
 import com.mobyle.nanquim.data.diagnostics.TouchSessionRecorder
+import com.mobyle.nanquim.data.document.SaveStatus
 import com.mobyle.nanquim.data.gallery.Gallery
 import com.mobyle.nanquim.data.macro.Macros
 import com.mobyle.nanquim.data.text.FontLibrary
@@ -61,6 +62,7 @@ object AppCommandIds {
     const val SUPPORT_OPEN = "settings.support.open"
     const val SETTINGS_PROJECTED_CANVAS = "settings.projectedCanvas.set"
     const val SETTINGS_CONFIRM_EXIT = "settings.confirmExit.set"
+    const val SETTINGS_AUTOSAVE = "settings.autosave.set"
 }
 
 class NanquimAppState(
@@ -224,6 +226,22 @@ fun createAppCommandRegistry(
         ),
     ) { _, arguments ->
         appSettings.changeConfirmExit(arguments.getValue("enabled").jsonPrimitive.boolean)
+        CommandResult.Success()
+    }
+
+    registry.register(
+        CommandSpec(
+            id = AppCommandIds.SETTINGS_AUTOSAVE,
+            titleKey = TextKey("command_settings_autosave"),
+            category = CommandCategory.Settings,
+            parameters = listOf(ParameterSpec("enabled", ParameterType.Boolean)),
+            undoable = false,
+        ),
+    ) { _, arguments ->
+        val enabled = arguments.getValue("enabled").jsonPrimitive.boolean
+        appSettings.changeAutosave(enabled)
+        // Changes made while it was off are saved right away instead of waiting for the next one.
+        if (enabled && canvasSession.persistence.status == SaveStatus.Pending) canvasSession.persistence.documentChanged()
         CommandResult.Success()
     }
 
