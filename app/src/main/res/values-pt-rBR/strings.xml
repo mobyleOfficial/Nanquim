@@ -1657,6 +1657,9 @@
     <string name="exit_dialog_exit">Sair</string>
     <string name="settings_confirm_exit">Perguntar antes de sair com o botão Voltar</string>
     <string name="command_settings_confirm_exit">Perguntar antes de sair com o botão Voltar</string>
+    <string name="settings_autosave">Salvar automaticamente</string>
+    <string name="settings_autosave_hint">Salva alguns segundos depois de cada mudança. Desligado, a arte é salva quando você a fecha, usa Salvar agora ou sai do app.</string>
+    <string name="command_settings_autosave">Salvar automaticamente</string>
     <string name="settings_ad_choices">Opções de anúncios</string>
     <string name="settings_gallery_ads">Mostrar o anúncio na galeria</string>
     <string name="settings_gallery_ads_hint">Um único banner no rodapé da galeria ajuda a financiar o Nanquim. Ele nunca aparece enquanto você desenha.</string>

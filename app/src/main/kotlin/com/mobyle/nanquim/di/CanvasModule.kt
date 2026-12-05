@@ -108,7 +108,7 @@ val canvasModule =
             val persistence =
                 DocumentPersistence(engine, scope, BuildConfig.VERSION_NAME) { artwork, result ->
                     scope.launch { gallery.value.onArtworkSaved(artwork, result) }
-                }
+                }.also { it.autosave = { appSettings.autosave } }
             CanvasSession(
                 engine,
                 get(),

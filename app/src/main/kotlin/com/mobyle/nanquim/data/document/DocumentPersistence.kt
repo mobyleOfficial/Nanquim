@@ -72,6 +72,9 @@ class DocumentPersistence(
 
     val isAttached: Boolean get() = artwork != null
 
+    /** Off, a change only marks the artwork as pending; it is saved by [saveNow] (closing, background, Save now). */
+    var autosave: () -> Boolean = { true }
+
     fun attach(
         artwork: OpenArtwork,
         state: () -> DocumentState?,
@@ -110,6 +113,7 @@ class DocumentPersistence(
         if (artwork == null) return
         if (status != SaveStatus.Saving) status = SaveStatus.Pending
         autosaveJob?.cancel()
+        if (!autosave()) return
         autosaveJob =
             scope.launch {
                 delay(AUTOSAVE_DELAY_MILLISECONDS)
