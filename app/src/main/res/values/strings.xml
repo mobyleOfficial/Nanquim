@@ -1656,6 +1656,9 @@
     <string name="exit_dialog_exit">Leave</string>
     <string name="settings_confirm_exit">Ask before leaving with Back</string>
     <string name="command_settings_confirm_exit">Ask before leaving with Back</string>
+    <string name="settings_autosave">Save automatically</string>
+    <string name="settings_autosave_hint">Saves a few seconds after each change. When off, the artwork is saved when you close it, use Save now, or leave the app.</string>
+    <string name="command_settings_autosave">Save automatically</string>
     <string name="settings_ad_choices">Ad choices</string>
     <string name="settings_gallery_ads">Show the ad in the gallery</string>
     <string name="settings_gallery_ads_hint">A single banner at the bottom of the gallery helps fund Nanquim. It never appears while you draw.</string>

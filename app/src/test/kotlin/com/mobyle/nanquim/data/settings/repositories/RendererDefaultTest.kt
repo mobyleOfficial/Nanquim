@@ -37,7 +37,7 @@ class RendererDefaultTest {
     }
 }
 
-private class MemoryPreferences(
+internal class MemoryPreferences(
     private val values: MutableMap<String, Any?> = mutableMapOf(),
 ) : SharedPreferences {
     override fun getAll(): Map<String, *> = values.toMap()

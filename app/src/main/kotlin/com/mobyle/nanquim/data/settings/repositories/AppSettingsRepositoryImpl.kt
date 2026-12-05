@@ -84,6 +84,14 @@ class AppSettingsRepositoryImpl(
         preferences.edit { putBoolean(KEY_CONFIRM_EXIT, enabled) }
     }
 
+    override var autosave: Boolean by mutableStateOf(preferences.getBoolean(KEY_AUTOSAVE, true))
+        private set
+
+    override fun changeAutosave(enabled: Boolean) {
+        autosave = enabled
+        preferences.edit { putBoolean(KEY_AUTOSAVE, enabled) }
+    }
+
     override var galleryAds: Boolean by mutableStateOf(preferences.getBoolean(KEY_GALLERY_ADS, true))
         private set
 
@@ -120,6 +128,7 @@ class AppSettingsRepositoryImpl(
         private const val KEY_RECORD_TIMELAPSE = "recordTimelapse"
         private const val KEY_USAGE_STATISTICS = "usageStatistics"
         private const val KEY_CONFIRM_EXIT = "confirmExit"
+        private const val KEY_AUTOSAVE = "autosave"
         private const val KEY_GALLERY_ADS = "galleryAds"
         private const val KEY_ADS_NOTICE_SEEN = "adsNoticeSeen"
     }

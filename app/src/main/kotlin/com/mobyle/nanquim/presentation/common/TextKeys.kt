@@ -312,6 +312,7 @@ internal val TEXT_RESOURCES: Map<String, Int> =
         "command_selection_set_combine" to R.string.command_selection_set_combine,
         "command_selection_set_mode" to R.string.command_selection_set_mode,
         "command_settings_about" to R.string.command_settings_about,
+        "command_settings_autosave" to R.string.command_settings_autosave,
         "command_settings_clear_cache" to R.string.command_settings_clear_cache,
         "command_settings_confirm_exit" to R.string.command_settings_confirm_exit,
         "command_settings_feedback_report" to R.string.command_settings_feedback_report,

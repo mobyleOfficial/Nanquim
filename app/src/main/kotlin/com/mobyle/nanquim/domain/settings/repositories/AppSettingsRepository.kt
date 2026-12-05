@@ -48,6 +48,11 @@ interface AppSettingsRepository {
 
     fun changeConfirmExit(enabled: Boolean)
 
+    /** Saving a few seconds after each change. Off, the artwork is still saved when it closes or the app goes to the background. */
+    val autosave: Boolean
+
+    fun changeAutosave(enabled: Boolean)
+
     /**
      * The gallery banner. A change is saved now but applies from the next launch ([galleryAdsThisLaunch]), so the banner
      * never disappears or appears halfway through a session.
