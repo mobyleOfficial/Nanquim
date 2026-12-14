@@ -27,6 +27,13 @@ class ProbeSurfaceActivity : Activity() {
     lateinit var surfaceView: SurfaceView
         private set
 
+    /** Called on the main thread like an app's SurfaceHolder.Callback, after the probe's own handling. */
+    @Volatile
+    var onSurfaceChanged: ((Surface, Int, Int) -> Unit)? = null
+
+    @Volatile
+    var onSurfaceDestroyed: (() -> Unit)? = null
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -47,9 +54,11 @@ class ProbeSurfaceActivity : Activity() {
                     surfaceHeight = height
                     surface = holder.surface
                     surfaceReady.countDown()
+                    onSurfaceChanged?.invoke(holder.surface, width, height)
                 }
 
                 override fun surfaceDestroyed(holder: SurfaceHolder) {
+                    onSurfaceDestroyed?.invoke()
                     surface = null
                 }
             },

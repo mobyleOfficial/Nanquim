@@ -1859,13 +1859,20 @@ class CanvasSession(
 
     fun keepGpuAwake(milliseconds: Int) = engine.keepGpuAwake(milliseconds)
 
-    suspend fun readSelectedPixels(): Triple<IntArray, Int, Int>? {
+    // Straight-alpha RGBA bytes of the selection on the active layer, read at most
+    // SELECTION_READBACK_MAX_SIDE on the canvas's long side: a full-size read of a large canvas
+    // does not fit the heap.
+    suspend fun readSelectedPixels(): Triple<ByteArray, Int, Int>? {
         val documentSession = documentSession ?: return null
         documentSession.copySelectionForReadback()
         val render =
             try {
                 suspendCancellableCoroutine { continuation ->
-                    engine.requestThumbnails(intArrayOf(READBACK_SURFACE_ID), booleanArrayOf(false), Int.MAX_VALUE) {
+                    engine.requestThumbnails(
+                        intArrayOf(READBACK_SURFACE_ID),
+                        booleanArrayOf(false),
+                        SELECTION_READBACK_MAX_SIDE,
+                    ) {
                         continuation.resume(it)
                     }
                 }
@@ -1873,14 +1880,7 @@ class CanvasSession(
                 documentSession.releaseReadback()
             }
         if (render.error != null || render.width == 0 || render.height == 0) return null
-        val bytes = render.pixels
-        val pixels =
-            IntArray(render.width * render.height) { index ->
-                val offset = index * 4
-                ((bytes[offset + 3].toInt() and 0xFF) shl 24) or ((bytes[offset].toInt() and 0xFF) shl 16) or
-                    ((bytes[offset + 1].toInt() and 0xFF) shl 8) or (bytes[offset + 2].toInt() and 0xFF)
-            }
-        return Triple(pixels, render.width, render.height)
+        return Triple(render.pixels, render.width, render.height)
     }
 
     suspend fun frameStatistics(): FrameStats =
@@ -1917,6 +1917,7 @@ class CanvasSession(
         const val THRESHOLD_DRAG_PX = 800f
         const val FILL_ALL_TILES = -1
         const val DEFAULT_FILL_SEED = 20261014
+        const val SELECTION_READBACK_MAX_SIDE = 4096
     }
 }
 
