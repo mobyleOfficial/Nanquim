@@ -1,5 +1,7 @@
 #include "gpu/gles/egl_session.h"
 
+#include "core/log.h"
+
 #include <EGL/eglext.h>
 #include <GLES3/gl3.h>
 
@@ -228,7 +230,18 @@ void EglSession::detachWindow() {
   if (windowSurface_ == EGL_NO_SURFACE) {
     return;
   }
-  eglMakeCurrent(display_, pbufferSurface_, pbufferSurface_, context_);
+  // Mali's GLES driver dereferenced null inside eglDestroySurface when the window went away while
+  // it was shared with the display (EGL_SINGLE_BUFFER with auto refresh) and frames drawn into it
+  // were still in flight. Hand the surface back to the queue and let the GPU finish with it while
+  // it is still current, so the driver tears down an idle, double-buffered surface.
+  if (singleBufferSupported_) {
+    eglSurfaceAttrib(display_, windowSurface_, EGL_FRONT_BUFFER_AUTO_REFRESH_ANDROID, EGL_FALSE);
+    eglSurfaceAttrib(display_, windowSurface_, EGL_RENDER_BUFFER, EGL_BACK_BUFFER);
+  }
+  glFinish();
+  if (eglMakeCurrent(display_, pbufferSurface_, pbufferSurface_, context_) != EGL_TRUE) {
+    NANQUIM_LOG_ERROR("%s", describeEglError("eglMakeCurrent (pbuffer) on detach").c_str());
+  }
   eglDestroySurface(display_, windowSurface_);
   windowSurface_ = EGL_NO_SURFACE;
 }

@@ -45,6 +45,7 @@ object StampImport {
 
     private const val DEFAULT_SIZE = 0.5
     private const val MAXIMUM_SIZE = 1000.0
+    private const val MAXIMUM_DECODE_SIDE = 2048
 
     fun coverage(
         color: Int,
@@ -63,15 +64,46 @@ object StampImport {
         width: Int,
         height: Int,
         mode: StampMode,
+        maxSide: Int = TextureImport.MAXIMUM_SHAPE_SIDE,
     ): SquareTip? {
         require(pixels.size == width * height) { "pixels do not match the size" }
+        return squareTip(width, height, mode, maxSide) { index -> pixels[index] }
+    }
+
+    // The engine reads pixels back as straight-alpha RGBA bytes. Reading the tip from them
+    // directly spares an ARGB copy of the whole layer, which alone did not fit the heap on a large
+    // canvas.
+    fun squareTip(
+        rgba: ByteArray,
+        width: Int,
+        height: Int,
+        mode: StampMode,
+        maxSide: Int = TextureImport.MAXIMUM_SHAPE_SIDE,
+    ): SquareTip? {
+        require(rgba.size == width * height * 4) { "pixels do not match the size" }
+        return squareTip(width, height, mode, maxSide) { index ->
+            val offset = index * 4
+            ((rgba[offset + 3].toInt() and CHANNEL) shl 24) or ((rgba[offset].toInt() and CHANNEL) shl 16) or
+                ((rgba[offset + 1].toInt() and CHANNEL) shl 8) or (rgba[offset + 2].toInt() and CHANNEL)
+        }
+    }
+
+    // Crops to what paints, centers it on a square and box-filters that square down by a whole
+    // factor until it fits maxSide, so the tip never takes more memory than the brush can use.
+    private inline fun squareTip(
+        width: Int,
+        height: Int,
+        mode: StampMode,
+        maxSide: Int,
+        argbAt: (Int) -> Int,
+    ): SquareTip? {
         var left = width
         var top = height
         var right = -1
         var bottom = -1
         for (y in 0 until height) {
             for (x in 0 until width) {
-                if (coverage(pixels[y * width + x], mode) > 0) {
+                if (coverage(argbAt(y * width + x), mode) > 0) {
                     left = min(left, x)
                     right = max(right, x)
                     top = min(top, y)
@@ -83,23 +115,55 @@ object StampImport {
         val cropWidth = right - left + 1
         val cropHeight = bottom - top + 1
         val side = max(cropWidth, cropHeight)
+        val factor = (side + maxSide - 1) / maxSide
+        val tipSide = (side + factor - 1) / factor
         val offsetX = (side - cropWidth) / 2
         val offsetY = (side - cropHeight) / 2
-        val padding = if (mode == StampMode.Color) 0 else OPAQUE
-        val tip = IntArray(side * side) { padding }
+        val color = mode == StampMode.Color
+        val cells = tipSide * tipSide
+        val alphaSums = IntArray(cells)
+        val redSums = if (color) IntArray(cells) else alphaSums
+        val greenSums = if (color) IntArray(cells) else alphaSums
+        val blueSums = if (color) IntArray(cells) else alphaSums
         for (y in 0 until cropHeight) {
+            val row = (offsetY + y) / factor * tipSide
             for (x in 0 until cropWidth) {
-                val color = pixels[(top + y) * width + left + x]
-                tip[(offsetY + y) * side + offsetX + x] =
-                    if (mode == StampMode.Color) {
-                        color
-                    } else {
-                        val gray = coverage(color, mode)
+                val cell = row + (offsetX + x) / factor
+                val argb = argbAt((top + y) * width + left + x)
+                if (color) {
+                    val alpha = (argb ushr 24) and CHANNEL
+                    alphaSums[cell] += alpha
+                    redSums[cell] += ((argb shr 16) and CHANNEL) * alpha
+                    greenSums[cell] += ((argb shr 8) and CHANNEL) * alpha
+                    blueSums[cell] += (argb and CHANNEL) * alpha
+                } else {
+                    alphaSums[cell] += coverage(argb, mode)
+                }
+            }
+        }
+        val tip = IntArray(cells)
+        for (cellY in 0 until tipSide) {
+            val cellHeight = min(factor, side - cellY * factor)
+            for (cellX in 0 until tipSide) {
+                val count = min(factor, side - cellX * factor) * cellHeight
+                val cell = cellY * tipSide + cellX
+                val alphaSum = alphaSums[cell]
+                tip[cell] =
+                    if (!color) {
+                        val gray = (alphaSum + count / 2) / count
                         OPAQUE or (gray shl 16) or (gray shl 8) or gray
+                    } else if (alphaSum == 0) {
+                        0
+                    } else {
+                        val alpha = (alphaSum + count / 2) / count
+                        val red = (redSums[cell] + alphaSum / 2) / alphaSum
+                        val green = (greenSums[cell] + alphaSum / 2) / alphaSum
+                        val blue = (blueSums[cell] + alphaSum / 2) / alphaSum
+                        (alpha shl 24) or (red shl 16) or (green shl 8) or blue
                     }
             }
         }
-        return SquareTip(side, tip)
+        return SquareTip(tipSide, tip)
     }
 
     fun png(tip: SquareTip): ByteArray {
@@ -120,8 +184,19 @@ object StampImport {
         return output.toByteArray()
     }
 
-    fun decode(bytes: ByteArray): Triple<IntArray, Int, Int>? {
-        val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: return null
+    // Decodes at a power-of-two subsample that keeps the long side within maxSide: a photo straight
+    // from a camera would otherwise need hundreds of megabytes as a bitmap plus its ARGB copy.
+    fun decode(
+        bytes: ByteArray,
+        maxSide: Int = MAXIMUM_DECODE_SIDE,
+    ): Triple<IntArray, Int, Int>? {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+        var sample = 1
+        while (max(bounds.outWidth, bounds.outHeight) / sample > maxSide) sample *= 2
+        val options = BitmapFactory.Options().apply { inSampleSize = sample }
+        val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options) ?: return null
         val pixels = IntArray(bitmap.width * bitmap.height)
         bitmap.getPixels(pixels, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
         return Triple(pixels, bitmap.width, bitmap.height).also { bitmap.recycle() }
