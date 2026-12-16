@@ -242,7 +242,7 @@ fun registerBrushCommands(
         val mode =
             (arguments["mode"] as? JsonPrimitive)?.contentOrNull?.let(StampMode::of)
                 ?: if (fromImage) StampMode.Luminance else StampMode.Alpha
-        val image =
+        val tip =
             if (fromImage) {
                 val uri =
                     (arguments["uri"] as? JsonPrimitive)?.contentOrNull
@@ -250,21 +250,21 @@ fun registerBrushCommands(
                 if (!files.accepts(uri)) {
                     return@register CommandResult.Failure(CommandErrorCode.InvalidArguments, "Only content:// URIs are accepted")
                 }
-                withContext(Dispatchers.IO) {
-                    files.openInput(uri)?.use { it.readBytes() }?.let(StampImport::decode)
-                } ?: return@register CommandResult.Failure(CommandErrorCode.InvalidArguments, "The image cannot be read")
+                val (pixels, width, height) =
+                    withContext(Dispatchers.IO) {
+                        files.openInput(uri)?.use { it.readBytes() }?.let(StampImport::decode)
+                    } ?: return@register CommandResult.Failure(CommandErrorCode.InvalidArguments, "The image cannot be read")
+                withContext(Dispatchers.Default) { StampImport.squareTip(pixels, width, height, mode) }
             } else {
-                try {
-                    session.readSelectedPixels()
-                } catch (error: LayerOperationException) {
-                    return@register CommandResult.Failure(CommandErrorCode.Unavailable, error.message ?: "No pixels to read")
-                } ?: return@register CommandResult.Failure(CommandErrorCode.Unavailable, "No open document")
-            }
-        val (pixels, width, height) = image
-        val png =
-            withContext(Dispatchers.Default) {
-                StampImport.squareTip(pixels, width, height, mode)?.let(StampImport::png)
+                val (rgba, width, height) =
+                    try {
+                        session.readSelectedPixels()
+                    } catch (error: LayerOperationException) {
+                        return@register CommandResult.Failure(CommandErrorCode.Unavailable, error.message ?: "No pixels to read")
+                    } ?: return@register CommandResult.Failure(CommandErrorCode.Unavailable, "No open document")
+                withContext(Dispatchers.Default) { StampImport.squareTip(rgba, width, height, mode) }
             } ?: return@register CommandResult.Failure(CommandErrorCode.InvalidArguments, "Nothing to stamp: the image paints no pixel")
+        val png = withContext(Dispatchers.Default) { StampImport.png(tip) }
         val name = (arguments["name"] as? JsonPrimitive)?.contentOrNull ?: stampName()
         val groupId =
             (arguments["groupId"] as? JsonPrimitive)?.contentOrNull
