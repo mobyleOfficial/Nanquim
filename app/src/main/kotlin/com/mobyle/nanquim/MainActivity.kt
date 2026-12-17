@@ -14,6 +14,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.snapshotFlow
@@ -33,6 +34,7 @@ import com.mobyle.nanquim.data.feedback.ReviewPrompt
 import com.mobyle.nanquim.data.gallery.Gallery
 import com.mobyle.nanquim.data.gallery.SampleArtworks
 import com.mobyle.nanquim.data.help.Help
+import com.mobyle.nanquim.data.update.AppUpdates
 import com.mobyle.nanquim.domain.canvas.CanvasSession
 import com.mobyle.nanquim.domain.command.CanvasCommandIds
 import com.mobyle.nanquim.domain.command.CommandDispatcher
@@ -89,6 +91,13 @@ class MainActivity : ComponentActivity() {
     private val commandDispatcher = inject<CommandDispatcher>()
 
     private val engine = inject<Engine>()
+
+    private val appUpdates = inject<AppUpdates>()
+
+    private val updateLauncher =
+        registerForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { result ->
+            appUpdates.value.onFlowResult(result.resultCode)
+        }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         setTheme(R.style.Theme_Nanquim)
@@ -194,6 +203,20 @@ class MainActivity : ComponentActivity() {
             if (galleryAds.enabled) snapshotFlow { appSettings.value.adsNoticeSeen }.first { it }
             galleryAds.start(this@MainActivity)
         }
+        appUpdates.value.attach(updateLauncher)
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                val help = help.value
+                snapshotFlow { !help.welcomeVisible && navigator.current == AppDestination.Gallery }.collect { atGallery ->
+                    if (atGallery) appUpdates.value.check()
+                }
+            }
+        }
+    }
+
+    override fun onDestroy() {
+        appUpdates.value.detach()
+        super.onDestroy()
     }
 
     private fun measureAppStart(activityCreatedAt: Long) {
